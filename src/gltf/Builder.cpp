@@ -943,6 +943,21 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_
 
                     array = intCoords;
                 }
+
+                if (auto intCoords = array.cast<vsg::ivec4Array>(); intCoords && meshExtras.skinJoints && meshExtras.skinJoints->remapped)
+                {
+                    // convert from the skin's numbering of the joints to vsg::Joint::index
+                    auto& indices = meshExtras.skinJoints->indices;
+                    auto remappedCoords = vsg::ivec4Array::create(intCoords->size());
+                    auto dest_itr = remappedCoords->begin();
+                    for (auto& ic : *intCoords)
+                    {
+                        auto& dest = *(dest_itr++);
+                        for (int c = 0; c < 4; ++c) dest[c] = (ic[c] >= 0 && static_cast<size_t>(ic[c]) < indices.size()) ? static_cast<int>(indices[ic[c]]) : 0;
+                    }
+
+                    array = remappedCoords;
+                }
             }
 
             config->assignArray(vertexArrays, name_itr->second, vertexInputRate, array);
@@ -2011,6 +2026,75 @@ vsg::ref_ptr<vsg::Animation> gltf::Builder::createAnimation(vsg::ref_ptr<gltf::A
     return vsg_animation;
 }
 
+void gltf::Builder::assignJointIndices()
+{
+    // vsg::Joint has a single index that is used by the JointSampler of every skin whose subgraph contains it,
+    // so the skins that share joints, or have joints in each other's subgraph, have to number their joints together.
+    std::map<uint32_t, uint32_t> parents;
+    for (size_t ni = 0; ni < model->nodes.values.size(); ++ni)
+    {
+        for (auto& id : model->nodes.values[ni]->children.values) parents[id.value] = static_cast<uint32_t>(ni);
+    }
+
+    // sets of joints, set[joint] is another joint of the set, or the joint itself
+    std::map<uint32_t, uint32_t> sets;
+    auto find = [&](uint32_t joint) {
+        while (sets[joint] != joint) joint = sets[joint];
+        return joint;
+    };
+
+    for (auto& skin : model->skins.values)
+    {
+        for (auto& id : skin->joints.values) sets[id.value] = id.value;
+    }
+
+    // subgraph nodes that aren't joints themselves, with a joint below them
+    std::map<uint32_t, uint32_t> subgraphs;
+    for (auto& skin : model->skins.values)
+    {
+        if (skin->skeleton && !vsg_joints[skin->skeleton.value] && !skin->joints.values.empty()) subgraphs[skin->skeleton.value] = skin->joints.values.front().value;
+    }
+
+    for (auto& [joint, other] : sets)
+    {
+        for (auto itr = parents.find(joint); itr != parents.end(); itr = parents.find(itr->second))
+        {
+            if (vsg_joints[itr->second])
+                sets[find(joint)] = find(itr->second);
+            else if (auto subgraph = subgraphs.find(itr->second); subgraph != subgraphs.end())
+                sets[find(joint)] = find(subgraph->second);
+        }
+    }
+
+    for (auto& skin : model->skins.values)
+    {
+        for (auto& id : skin->joints.values) sets[find(id.value)] = find(skin->joints.values.front().value);
+    }
+
+    std::map<uint32_t, uint32_t> numJoints;
+    std::map<uint32_t, uint32_t> indices;
+
+    vsg_skinJoints.resize(model->skins.values.size());
+    for (size_t si = 0; si < model->skins.values.size(); ++si)
+    {
+        auto& skinJoints = vsg_skinJoints[si];
+        for (auto& id : model->skins.values[si]->joints.values)
+        {
+            auto [itr, inserted] = indices.emplace(id.value, 0);
+            if (inserted) itr->second = numJoints[find(id.value)]++;
+
+            if (itr->second != skinJoints.indices.size()) skinJoints.remapped = true;
+            skinJoints.indices.push_back(itr->second);
+        }
+    }
+
+    for (size_t si = 0; si < model->skins.values.size(); ++si)
+    {
+        auto& joints = model->skins.values[si]->joints.values;
+        if (!joints.empty()) vsg_skinJoints[si].numJoints = numJoints[find(joints.front().value)];
+    }
+}
+
 vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_node, bool jointNode)
 {
     vsg::ref_ptr<vsg::Node> vsg_node;
@@ -2030,12 +2114,14 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     if (gltf_node->skin)
     {
         meshExtras.jointSampler = vsg_skins[gltf_node->skin.value];
+        meshExtras.skinJoints = &vsg_skinJoints[gltf_node->skin.value];
     }
 
     vsg::ref_ptr<vsg::Node> vsg_mesh;
     if (gltf_node->mesh)
     {
-        vsg_mesh = vsg_meshes[gltf_node->mesh.value];
+        // a mesh can be used with several skins
+        auto& created_mesh = gltf_node->skin ? vsg_skinnedMeshes[{gltf_node->mesh.value, gltf_node->skin.value}] : vsg_meshes[gltf_node->mesh.value];
         auto gltf_mesh = model->meshes.values[gltf_node->mesh.value];
 
         if (auto mesh_gpu_instancing = gltf_node->extension<EXT_mesh_gpu_instancing>("EXT_mesh_gpu_instancing"))
@@ -2043,12 +2129,12 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
             meshExtras.instancedAttributes = mesh_gpu_instancing->attributes;
         }
 
-        if (!vsg_meshes[gltf_node->mesh.value])
+        if (!created_mesh)
         {
-            vsg_meshes[gltf_node->mesh.value] = createMesh(gltf_mesh, meshExtras);
+            created_mesh = createMesh(gltf_mesh, meshExtras);
         }
 
-        vsg_mesh = vsg_meshes[gltf_node->mesh.value];
+        vsg_mesh = created_mesh;
     }
 
     bool isTransform = !(gltf_node->matrix.values.empty()) ||
@@ -2853,14 +2939,17 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
 
     //vsg::info("create skins = ", model->skins.values.size(), ", model->nodes.values.size() = ", model->nodes.values.size());
     vsg_skins.resize(model->skins.values.size());
+    assignJointIndices();
     for (size_t si = 0; si < model->skins.values.size(); ++si)
     {
         auto& gltf_skin = model->skins.values[si];
 
         auto jointSampler = vsg::JointSampler::create();
-        jointSampler->jointMatrices = vsg::mat4Array::create(gltf_skin->joints.values.size());
+        size_t numJoints = vsg_skinJoints[si].numJoints;
+        auto& indices = vsg_skinJoints[si].indices;
+        jointSampler->jointMatrices = vsg::mat4Array::create(numJoints);
         jointSampler->jointMatrices->properties.dataVariance = vsg::DYNAMIC_DATA;
-        jointSampler->offsetMatrices.resize(gltf_skin->joints.values.size());
+        jointSampler->offsetMatrices.resize(numJoints);
 
         auto& offsetMatrices = jointSampler->offsetMatrices;
         auto inverseBindMatrices = vsg_accessors[gltf_skin->inverseBindMatrices.value];
@@ -2868,14 +2957,14 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         {
             for (size_t i = 0; i < gltf_skin->joints.values.size(); ++i)
             {
-                offsetMatrices[i] = floatMatrices->at(i);
+                offsetMatrices[indices[i]] = floatMatrices->at(i);
             }
         }
         else if (auto doubleMatrices = inverseBindMatrices.cast<vsg::dmat4Array>())
         {
             for (size_t i = 0; i < gltf_skin->joints.values.size(); ++i)
             {
-                offsetMatrices[i] = doubleMatrices->at(i);
+                offsetMatrices[indices[i]] = doubleMatrices->at(i);
             }
         }
 
@@ -2931,7 +3020,7 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         {
             if (auto joint = vsg_nodes[gltf_skin->joints.values[i].value].cast<vsg::Joint>())
             {
-                joint->index = static_cast<uint32_t>(i);
+                joint->index = vsg_skinJoints[si].indices[i];
             }
         }
 
