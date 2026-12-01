@@ -1048,11 +1048,12 @@ void assimp::Builder::convert(const aiMesh* mesh, vsg::ref_ptr<vsg::Node>& node)
             aiMatrix4x4 m = bone->mOffsetMatrix;
             m.Transpose();
 
-            jointSampler->offsetMatrices[i] = vsgXchange::convert(m);
+            // index of the bone's joint in the whole scene, the order of bones in a mesh can differ from it.
+            unsigned int boneIndex = bones[bone].index;
+
+            jointSampler->offsetMatrices[boneIndex] = vsgXchange::convert(m);
 
             // vsg::info("    bone[", i, "], bone->mName = ", bone->mName.C_Str());
-
-            unsigned int boneIndex = bones[bone].index;
 
             //! The number of vertices affected by this bone.
             //! The maximum value for this member is #AI_MAX_BONE_WEIGHTS.
