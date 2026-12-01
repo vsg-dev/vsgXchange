@@ -807,13 +807,6 @@ void assimp::Builder::convert(const aiMaterial* material, vsg::DescriptorConfigu
 
         convertedMaterial.assignDescriptor("material", vsg::PhongMaterialValue::create(mat));
     }
-
-    if (jointSampler)
-    {
-        // useful reference for GLTF animation support
-        // https://github.com/KhronosGroup/glTF/blob/main/specification/2.0/figures/gltfOverview-2.0.0d.png
-        convertedMaterial.assignDescriptor("jointMatrices", jointSampler->jointMatrices);
-    }
 }
 
 vsg::ref_ptr<vsg::Data> assimp::Builder::createIndices(const aiMesh* mesh, unsigned int numIndicesPerFace, uint32_t numIndices)
@@ -848,6 +841,21 @@ vsg::ref_ptr<vsg::Data> assimp::Builder::createIndices(const aiMesh* mesh, unsig
     }
 }
 
+// create a copy of the material that uses the joint matrices, the original is left for meshes without joints.
+static vsg::ref_ptr<vsg::DescriptorConfigurator> createSkinnedMaterial(const vsg::DescriptorConfigurator& material, vsg::ref_ptr<vsg::JointSampler> jointSampler)
+{
+    auto skinned = vsg::DescriptorConfigurator::create(material);
+
+    // the copy shares the descriptor sets and their layouts so replace them before assigning the joint matrices
+    for (auto& ds : skinned->descriptorSets)
+    {
+        if (ds) ds = vsg::DescriptorSet::create(vsg::DescriptorSetLayout::create(ds->setLayout->bindings), ds->descriptors);
+    }
+
+    skinned->assignDescriptor("jointMatrices", jointSampler->jointMatrices);
+    return skinned;
+}
+
 void assimp::Builder::convert(const aiMesh* mesh, vsg::ref_ptr<vsg::Node>& node)
 {
     if (convertedMaterials.size() <= mesh->mMaterialIndex)
@@ -870,6 +878,12 @@ void assimp::Builder::convert(const aiMesh* mesh, vsg::ref_ptr<vsg::Node>& node)
 
     std::string name = mesh->mName.C_Str();
     auto material = convertedMaterials[mesh->mMaterialIndex];
+    if (mesh->HasBones() && jointSampler)
+    {
+        auto& skinnedMaterial = skinnedMaterials[mesh->mMaterialIndex];
+        if (!skinnedMaterial) skinnedMaterial = createSkinnedMaterial(*material, jointSampler);
+        material = skinnedMaterial;
+    }
 
     // count the number of indices of each type
     uint32_t numTriangleIndices = 0;
@@ -1019,9 +1033,6 @@ void assimp::Builder::convert(const aiMesh* mesh, vsg::ref_ptr<vsg::Node>& node)
     {
         // useful reference for GLTF animation support
         // https://github.com/KhronosGroup/glTF/blob/main/specification/2.0/figures/gltfOverview-2.0.0d.png
-
-        // now done as part of the aiMaterial/DescriptorConfigurator setup.
-        // config->assignDescriptor("jointMatrices", jointSampler->jointMatrices);
 
         auto jointIndices = vsg::ivec4Array::create(mesh->mNumVertices, vsg::ivec4(0, 0, 0, 0));
         auto jointWeights = vsg::vec4Array::create(mesh->mNumVertices, vsg::vec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -1234,6 +1245,7 @@ vsg::ref_ptr<vsg::Node> assimp::Builder::createSceneGraph(const aiScene* in_scen
 
     // convert the materials
     convertedMaterials.resize(scene->mNumMaterials);
+    skinnedMaterials.resize(scene->mNumMaterials);
     for (unsigned int i = 0; i < scene->mNumMaterials; ++i)
     {
         convertedMaterials[i] = vsg::DescriptorConfigurator::create();
