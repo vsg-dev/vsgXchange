@@ -2892,9 +2892,12 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         vsg_nodes[ni] = createNode(model->nodes.values[ni], vsg_joints[ni]);
     }
 
+    std::map<uint32_t, uint32_t> parents;
     for (size_t ni = 0; ni < model->nodes.values.size(); ++ni)
     {
         auto& gltf_node = model->nodes.values[ni];
+
+        for (auto& id : gltf_node->children.values) parents[id.value] = static_cast<uint32_t>(ni);
 
         if (!gltf_node->children.values.empty())
         {
@@ -2941,7 +2944,28 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         }
         else if (!gltf_skin->joints.values.empty())
         {
-            vsg_skins[si]->subgraph = vsg_nodes[gltf_skin->joints.values[0].value];
+            // the skin's joints don't have to share a root joint, so collect all the joints that aren't below another joint of the skin.
+            std::set<uint32_t> joints;
+            for (auto& id : gltf_skin->joints.values) joints.insert(id.value);
+
+            vsg::Group::Children roots;
+            for (auto& id : gltf_skin->joints.values)
+            {
+                auto itr = parents.find(id.value);
+                while (itr != parents.end() && joints.count(itr->second) == 0) itr = parents.find(itr->second);
+                if (itr == parents.end()) roots.push_back(vsg_nodes[id.value]);
+            }
+
+            if (roots.size() == 1)
+            {
+                vsg_skins[si]->subgraph = roots.front();
+            }
+            else if (!roots.empty())
+            {
+                auto group = vsg::Group::create();
+                group->children = roots;
+                vsg_skins[si]->subgraph = group;
+            }
         }
     }
 

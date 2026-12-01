@@ -29,6 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <vsg/core/External.h>
 #include <vsg/io/ReaderWriter.h>
 #include <vsg/lighting/Light.h>
+#include <vsg/nodes/Group.h>
 #include <vsg/state/Sampler.h>
 #include <vsg/utils/GraphicsPipelineConfigurator.h>
 
@@ -180,7 +181,7 @@ namespace vsgXchange
             std::vector<vsg::ref_ptr<vsg::Node>> convertedMeshes;
             std::set<std::string> animationTransforms;
             vsg::ref_ptr<vsg::JointSampler> jointSampler;
-            vsg::ref_ptr<vsg::Node> topEmptyTransform;
+            vsg::Group::Children skeletonRoots;
 
             SubgraphStats collectSubgraphStats(const aiNode* node, unsigned int depth);
             SubgraphStats collectSubgraphStats(const aiScene* in_scene);

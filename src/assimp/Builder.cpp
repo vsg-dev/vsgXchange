@@ -1190,7 +1190,7 @@ vsg::ref_ptr<vsg::Node> assimp::Builder::createSceneGraph(const aiScene* in_scen
     externalTextures = vsg::value<bool>(false, assimp::external_textures, options);
     externalTextureFormat = vsg::value<TextureFormat>(TextureFormat::native, assimp::external_texture_format, options);
     culling = vsg::value<bool>(true, assimp::culling, options);
-    topEmptyTransform = {};
+    skeletonRoots.clear();
 
     if (ext == ".gltf" || ext == ".glb")
     {
@@ -1310,7 +1310,16 @@ vsg::ref_ptr<vsg::Node> assimp::Builder::createSceneGraph(const aiScene* in_scen
             jointSampler->subgraph = topJoint;
 #endif
 
-            jointSampler->subgraph = topEmptyTransform;
+            if (skeletonRoots.size() == 1)
+            {
+                jointSampler->subgraph = skeletonRoots.front();
+            }
+            else if (!skeletonRoots.empty())
+            {
+                auto group = vsg::Group::create();
+                group->children = skeletonRoots;
+                jointSampler->subgraph = group;
+            }
         }
 
         auto animationGroup = vsg::AnimationGroup::create();
@@ -1377,6 +1386,7 @@ vsg::ref_ptr<vsg::Node> assimp::Builder::visit(const aiNode* node, int depth)
     }
 
     // visit the children
+    auto numSkeletonRoots = skeletonRoots.size();
     for (unsigned int i = 0; i < node->mNumChildren; ++i)
     {
         if (auto child = visit(node->mChildren[i], depth + 1))
@@ -1429,7 +1439,12 @@ vsg::ref_ptr<vsg::Node> assimp::Builder::visit(const aiNode* node, int depth)
             transform = mt;
         }
 
-        if (!subgraphActive || boneTransform) topEmptyTransform = transform;
+        // a joint, or an animated transform above joints, replaces the skeleton roots found below it.
+        if (boneTransform || (!subgraphActive && skeletonRoots.size() > numSkeletonRoots))
+        {
+            skeletonRoots.resize(numSkeletonRoots);
+            skeletonRoots.push_back(transform);
+        }
 
         subgraphStats[node].vsg_object = transform;
 
