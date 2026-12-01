@@ -782,6 +782,21 @@ vsg::ref_ptr<vsg::DescriptorConfigurator> gltf::Builder::createMaterial(vsg::ref
         return createPbrMaterial(gltf_material);
 }
 
+// create a copy of the material that uses the joint matrices, the original is left for meshes without joints.
+static vsg::ref_ptr<vsg::DescriptorConfigurator> createSkinnedMaterial(const vsg::DescriptorConfigurator& material, vsg::ref_ptr<vsg::JointSampler> jointSampler)
+{
+    auto skinned = vsg::DescriptorConfigurator::create(material);
+
+    // the copy shares the descriptor sets and their layouts so replace them before assigning the joint matrices
+    for (auto& ds : skinned->descriptorSets)
+    {
+        if (ds) ds = vsg::DescriptorSet::create(vsg::DescriptorSetLayout::create(ds->setLayout->bindings), ds->descriptors);
+    }
+
+    skinned->assignDescriptor("jointMatrices", jointSampler->jointMatrices);
+    return skinned;
+}
+
 vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_mesh, MeshExtras& meshExtras)
 {
     /*
@@ -829,6 +844,13 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_
             vsg_material = default_material;
         }
 
+        if (meshExtras.jointSampler)
+        {
+            auto& skinnedMaterial = skinned_materials[{vsg_material, meshExtras.jointSampler}];
+            if (!skinnedMaterial) skinnedMaterial = createSkinnedMaterial(*vsg_material, meshExtras.jointSampler);
+            vsg_material = skinnedMaterial;
+        }
+
         if ((geometryHints & vsg::ShaderSet::MESHLETS) != 0)
         {
             // mesh shaders require mapping of vertex arrays to descriptors so we need to clone the DescriptorConfigurator so avoid accumulating array settings.
@@ -838,11 +860,6 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_
         auto config = vsg::GraphicsPipelineConfigurator::create(vsg_material->shaderSet);
         config->descriptorConfigurator = vsg_material;
         if (options) config->assignInheritedState(options->inheritedState);
-
-        if (meshExtras.jointSampler)
-        {
-            vsg_material->assignDescriptor("jointMatrices", meshExtras.jointSampler->jointMatrices);
-        }
 
 #if 0
         vsg::info("    primitive = {");
