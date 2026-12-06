@@ -712,10 +712,20 @@ namespace vsgXchange
             std::vector<bool> vsg_joints;
             vsg::Animations vsg_animations;
 
+            struct SkinJoints
+            {
+                std::vector<uint32_t> indices; // vsg::Joint::index of the joints of the skin
+                size_t numJoints = 0;          // number of joints numbered together, including those of other skins
+                bool remapped = false;         // true if the indices differ from the skin's own numbering
+            };
+            std::vector<SkinJoints> vsg_skinJoints;
+            std::map<std::pair<uint32_t, uint32_t>, vsg::ref_ptr<vsg::Node>> vsg_skinnedMeshes;
+
             struct MeshExtras
             {
                 vsg::ref_ptr<gltf::Attributes> instancedAttributes;
                 vsg::ref_ptr<vsg::JointSampler> jointSampler;
+                const SkinJoints* skinJoints = nullptr;
 
                 vsg::box meshBounds;
                 vsg::vec4 texcoordExtents;
@@ -776,6 +786,7 @@ namespace vsgXchange
             virtual vsg::ref_ptr<vsg::DescriptorConfigurator> createUnlitMaterial(vsg::ref_ptr<gltf::Material> gltf_material);
             virtual vsg::ref_ptr<vsg::DescriptorConfigurator> createMaterial(vsg::ref_ptr<gltf::Material> gltf_material);
             virtual vsg::ref_ptr<vsg::Node> createMesh(vsg::ref_ptr<gltf::Mesh> gltf_mesh, MeshExtras& extras);
+            void assignJointIndices();
             virtual vsg::ref_ptr<vsg::Light> createLight(vsg::ref_ptr<gltf::Light> gltf_light);
             virtual vsg::ref_ptr<vsg::Node> createNode(vsg::ref_ptr<gltf::Node> gltf_node, bool jointNode);
             virtual vsg::ref_ptr<vsg::Animation> createAnimation(vsg::ref_ptr<gltf::Animation> gltf_animation);
