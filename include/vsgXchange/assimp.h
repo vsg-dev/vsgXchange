@@ -178,6 +178,7 @@ namespace vsgXchange
             vsg::ref_ptr<vsg::External> externalObjects;
 
             std::vector<vsg::ref_ptr<vsg::DescriptorConfigurator>> convertedMaterials;
+            std::vector<vsg::ref_ptr<vsg::DescriptorConfigurator>> skinnedMaterials;
             std::vector<vsg::ref_ptr<vsg::Node>> convertedMeshes;
             std::set<std::string> animationTransforms;
             vsg::ref_ptr<vsg::JointSampler> jointSampler;

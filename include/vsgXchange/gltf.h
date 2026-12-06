@@ -704,6 +704,7 @@ namespace vsgXchange
             std::vector<vsg::ref_ptr<vsg::Data>> vsg_images;
             std::vector<SamplerImage> vsg_textures;
             std::vector<vsg::ref_ptr<vsg::DescriptorConfigurator>> vsg_materials;
+            std::map<std::pair<vsg::ref_ptr<vsg::DescriptorConfigurator>, vsg::ref_ptr<vsg::JointSampler>>, vsg::ref_ptr<vsg::DescriptorConfigurator>> skinned_materials;
             std::vector<vsg::ref_ptr<vsg::Node>> vsg_meshes;
             std::vector<vsg::ref_ptr<vsg::Light>> vsg_lights;
             std::vector<vsg::ref_ptr<vsg::Node>> vsg_nodes;
