@@ -2593,8 +2593,33 @@ bool gltf::Builder::decodePrimitiveIfRequired(vsg::ref_ptr<gltf::Primitive> prim
     if (auto draco_mesh_compression = primitive->extension<KHR_draco_mesh_compression>("KHR_draco_mesh_compression"))
     {
 #ifdef vsgXchange_draco
+        if (draco_mesh_compression->bufferView.value > model->bufferViews.values.size())
+        {
+            vsg::warn("draco_mesh_compression() : draco_mesh_compression->bufferView.value > model->bufferViews.values.size(), draco_mesh_compression->bufferView.value = ", draco_mesh_compression->bufferView.value, ", model->bufferViews.values.size() = ", model->bufferViews.values.size());
+            return false;
+        }
+
         auto& bufferView = model->bufferViews.values[draco_mesh_compression->bufferView.value];
+
+        if (bufferView->buffer.value > model->buffers.values.size())
+        {
+            vsg::warn("draco_mesh_compression() : bufferView->buffer.value > model->buffers.values.size(), draco_mesh_compression->bufferView.value = ", draco_mesh_compression->bufferView.value, ", model->buffers.values.size() = ", model->buffers.values.size());
+            return false;
+        }
+
         auto& buffer = model->buffers.values[bufferView->buffer.value];
+
+        if (!buffer->data)
+        {
+            vsg::warn("draco_mesh_compression() : buffer->data = ", buffer->data);
+            return false;
+        }
+
+        if ((bufferView->byteOffset + bufferView->byteLength) > buffer->data->dataSize())
+        {
+            vsg::warn("draco_mesh_compression() : bufferView too large of data, >data = ", buffer->data, ", data->dataSize() = ", buffer->data->dataSize(), ", bufferView->byteOffset = ", bufferView->byteOffset, ", bufferView->byteLength = ", bufferView->byteLength);
+            return false;
+        }
 
         auto bufferViewData = static_cast<const char*>(buffer->data->dataPointer()) + bufferView->byteOffset;
         auto bufferViewSize = bufferView->byteLength;
@@ -2836,7 +2861,11 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         {
             if (!decodePrimitiveIfRequired(primitive))
             {
-                vsg::info("Reqires draco decompression but no support available.");
+#ifdef vsgXchange_draco
+                vsg::warn("Failed to do draco decompression.");
+#else
+                vsg::warn("Reqires draco decompression but no support available.");
+#endif
                 return {};
             }
         }
