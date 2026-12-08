@@ -829,7 +829,21 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_
             vsg_material = default_material;
         }
 
-        if ((geometryHints & vsg::ShaderSet::MESHLETS) != 0)
+        // handle duplication if material can't be shared
+        if (meshExtras.jointSampler)
+        {
+            // animation requires seperate descriptors for jointMatrices
+            vsg_material = vsg::clone(vsg_material);
+
+            // the copy shares the descriptor sets and their layouts so replace them before assigning the joint matrices
+            for (auto& ds : vsg_material->descriptorSets)
+            {
+                if (ds) ds = vsg::DescriptorSet::create(vsg::DescriptorSetLayout::create(ds->setLayout->bindings), ds->descriptors);
+            }
+
+            vsg_material->assignDescriptor("jointMatrices", meshExtras.jointSampler->jointMatrices);
+        }
+        else if ((geometryHints & vsg::ShaderSet::MESHLETS) != 0)
         {
             // mesh shaders require mapping of vertex arrays to descriptors so we need to clone the DescriptorConfigurator so avoid accumulating array settings.
             vsg_material = vsg::clone(vsg_material);
@@ -838,11 +852,6 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_
         auto config = vsg::GraphicsPipelineConfigurator::create(vsg_material->shaderSet);
         config->descriptorConfigurator = vsg_material;
         if (options) config->assignInheritedState(options->inheritedState);
-
-        if (meshExtras.jointSampler)
-        {
-            vsg_material->assignDescriptor("jointMatrices", meshExtras.jointSampler->jointMatrices);
-        }
 
 #if 0
         vsg::info("    primitive = {");
