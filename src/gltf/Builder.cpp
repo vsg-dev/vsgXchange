@@ -2970,7 +2970,36 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         }
         else if (!gltf_skin->joints.values.empty())
         {
-            vsg_skins[si]->subgraph = vsg_nodes[gltf_skin->joints.values[0].value];
+            struct FindChildren : public vsg::ConstVisitor
+            {
+                std::set<const vsg::Node*> children;
+                void apply(const vsg::Node& node) override
+                {
+                    children.insert(&node);
+                    node.traverse(*this);
+                }
+            } findChildren;
+
+            for (size_t i = 0; i < gltf_skin->joints.values.size(); ++i)
+            {
+                vsg_nodes[gltf_skin->joints.values[i].value]->traverse(findChildren);
+            }
+
+            vsg::Group::Children roots;
+            for (size_t i = 0; i < gltf_skin->joints.values.size(); ++i)
+            {
+                auto node = vsg_nodes[gltf_skin->joints.values[i].value];
+                if (findChildren.children.count(node.get())==0) roots.push_back(node);
+            }
+
+            if (roots.size()==1)
+            {
+                vsg_skins[si]->subgraph = roots[0];
+            }
+            else
+            {
+                vsg_skins[si]->subgraph = vsg::Group::create(roots.begin(), roots.end());
+            }
         }
     }
 
