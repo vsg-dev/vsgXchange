@@ -2960,16 +2960,28 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         }
     }
 
-    //
+    std::map<vsg::Joint*, unsigned int> jointMapping;
+
     for (size_t si = 0; si < model->skins.values.size(); ++si)
     {
         auto& gltf_skin = model->skins.values[si];
+        auto& vsg_skin = vsg_skins[si];
 
         for (size_t i = 0; i < gltf_skin->joints.values.size(); ++i)
         {
             if (auto joint = vsg_nodes[gltf_skin->joints.values[i].value].cast<vsg::Joint>())
             {
-                joint->index = static_cast<uint32_t>(i);
+                if (auto itr = jointMapping.find(joint.get()); itr == jointMapping.end())
+                {
+                    unsigned int index = static_cast<unsigned int>(jointMapping.size());
+                    joint->index = index;
+                    jointMapping[joint.get()] = index;
+                }
+                vsg_skin->jointMap[joint->index] = i;
+            }
+            else
+            {
+                vsg::warn("gltf::Builder::createSceneGraph() node in joints list is not a vsg::Joint ", vsg_nodes[gltf_skin->joints.values[i].value]);
             }
         }
 
@@ -3005,9 +3017,13 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
             {
                 vsg_skins[si]->subgraph = roots[0];
             }
-            else
+            else if (!roots.empty())
             {
                 vsg_skins[si]->subgraph = vsg::Group::create(roots.begin(), roots.end());
+            }
+            else
+            {
+                vsg::info("gltf::Builder::createSceneGraph() no roots found in skin.");
             }
         }
     }
