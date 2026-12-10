@@ -23,6 +23,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 
 #if defined(__GNUC__)
@@ -33,17 +34,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #    pragma GCC diagnostic ignored "-Wunused-function"
 #endif
 
-void* cpp_malloc(size_t size)
+static void* cpp_malloc(size_t size)
 {
     return vsg::allocate(size, vsg::ALLOCATOR_AFFINITY_DATA);
 }
 
-void cpp_free(void* ptr)
+static void cpp_free(void* ptr)
 {
     vsg::deallocate(ptr);
 }
 
-void* cpp_realloc_sized(void* old_ptr, size_t old_size, size_t new_size)
+static void* cpp_realloc_sized(void* old_ptr, size_t old_size, size_t new_size)
 {
     if (!old_ptr) return cpp_malloc(new_size);
 
