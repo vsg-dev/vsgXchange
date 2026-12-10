@@ -842,7 +842,14 @@ void gltf::Scene::report(vsg::LogOutput& output)
 {
     output.enter("Scene = {");
     NameExtensionsExtras::report(output);
-    output("nodes = ", nodes.values.size());
+    output.enter("nodes = ", nodes.values.size(), "{");
+
+    for (auto& id : nodes.values)
+    {
+        output(id);
+    }
+
+    output.leave("}");
     output.leave("} ", this);
 }
 
