@@ -2457,17 +2457,17 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createScene(vsg::ref_ptr<gltf::Scene> glt
         }
     }
 
-    if (children.size() > 1)
-    {
-        auto group = vsg::Group::create();
-        group->children.swap(children);
-        children.clear();
-        children.push_back(group);
-    }
-
     if (children.empty()) return {};
 
-    vsg::ref_ptr<vsg::Node> vsg_scene = children[0];
+    vsg::ref_ptr<vsg::Node> vsg_scene;
+    if (children.size() == 1)
+    {
+        vsg_scene = children[0];
+    }
+    else
+    {
+        vsg_scene = vsg::Group::create(children.begin(), children.end());
+    }
 
     // assign meta data
     assign_name_extras(*gltf_scene, *vsg_scene);
