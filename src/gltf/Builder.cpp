@@ -2044,7 +2044,6 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     vsg::ref_ptr<vsg::Node> vsg_mesh;
     if (gltf_node->mesh)
     {
-        vsg_mesh = vsg_meshes[gltf_node->mesh.value];
         auto gltf_mesh = model->meshes.values[gltf_node->mesh.value];
 
         if (auto mesh_gpu_instancing = gltf_node->extension<EXT_mesh_gpu_instancing>("EXT_mesh_gpu_instancing"))
@@ -2052,12 +2051,16 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
             meshExtras.instancedAttributes = mesh_gpu_instancing->attributes;
         }
 
-        if (!vsg_meshes[gltf_node->mesh.value])
+        MeshKey key{gltf_node->mesh, meshExtras};
+        if (auto itr = vsg_meshes.find(key); itr != vsg_meshes.end())
         {
-            vsg_meshes[gltf_node->mesh.value] = createMesh(gltf_mesh, meshExtras);
+            vsg_mesh = itr->second;
+        }
+        else
+        {
+            vsg_mesh = vsg_meshes[key] = createMesh(gltf_mesh, meshExtras);
         }
 
-        vsg_mesh = vsg_meshes[gltf_node->mesh.value];
     }
 
     bool isTransform = !(gltf_node->matrix.values.empty()) ||
@@ -2070,43 +2073,13 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     if (vsg_mesh) ++numChildren;
     if (vsg_light) ++numChildren;
 
-    if (jointNode)
+    if (jointNode || isTransform)
     {
-        auto joint = vsg::Joint::create();
-        if (gltf_node->camera) joint->addChild(vsg_cameras[gltf_node->camera.value]);
-        if (vsg_light) joint->addChild(vsg_light);
-        if (vsg_mesh) joint->addChild(vsg_mesh);
+        vsg::ref_ptr<vsg::MatrixTransform> transform;
 
-        if (gltf_node->matrix.values.size() == 16)
-        {
-            auto& m = gltf_node->matrix.values;
-            joint->matrix.set(m[0], m[1], m[2], m[3],
-                              m[4], m[5], m[6], m[7],
-                              m[8], m[9], m[10], m[11],
-                              m[12], m[13], m[14], m[15]);
-        }
-        else
-        {
-            auto& t = gltf_node->translation.values;
-            auto& r = gltf_node->rotation.values;
-            auto& s = gltf_node->scale.values;
+        if (jointNode) transform = vsg::Joint::create();
+        else transform = vsg::MatrixTransform::create();
 
-            vsg::dvec3 vsg_t(0.0, 0.0, 0.0);
-            vsg::dquat vsg_r;
-            vsg::dvec3 vsg_s(1.0, 1.0, 1.0);
-
-            if (t.size() >= 3) vsg_t.set(t[0], t[1], t[2]);
-            if (r.size() >= 4) vsg_r.set(r[0], r[1], r[2], r[3]);
-            if (s.size() >= 3) vsg_s.set(s[0], s[1], s[2]);
-
-            joint->matrix = vsg::translate(vsg_t) * vsg::rotate(vsg_r) * vsg::scale(vsg_s);
-        }
-
-        vsg_node = joint;
-    }
-    else if (isTransform)
-    {
-        auto transform = vsg::MatrixTransform::create();
         if (gltf_node->camera) transform->addChild(vsg_cameras[gltf_node->camera.value]);
         if (vsg_light) transform->addChild(vsg_light);
         if (vsg_mesh) transform->addChild(vsg_mesh);
@@ -2161,6 +2134,7 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     }
 
     assign_name_extras(*gltf_node, *vsg_node);
+
 
     return vsg_node;
 }
@@ -2875,10 +2849,6 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
     {
         vsg_materials[mi] = createMaterial(model->materials.values[mi]);
     }
-
-    // vsg::info("create meshes = ", model->meshes.values.size());
-    // populate vsg_meshes in the createNode method.
-    vsg_meshes.resize(model->meshes.values.size());
 
     if (auto khr_lights = model->extension<KHR_lights_punctual>("KHR_lights_punctual"))
     {

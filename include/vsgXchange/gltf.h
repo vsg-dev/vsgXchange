@@ -669,6 +669,42 @@ namespace vsgXchange
                 vsg::ref_ptr<vsg::Data> image;
             };
 
+
+            struct MeshExtras
+            {
+                vsg::ref_ptr<gltf::Attributes> instancedAttributes;
+                vsg::ref_ptr<vsg::JointSampler> jointSampler;
+
+                vsg::box meshBounds;
+                vsg::vec4 texcoordExtents;
+
+                vsg::ref_ptr<vsg::uivec4Array> meshlets;
+                vsg::ref_ptr<vsg::uintArray> meshletVertices;
+                vsg::ref_ptr<vsg::ubyteArray> meshletTriangles;
+                vsg::ref_ptr<vsg::vec4Array> meshletBounds;
+                vsg::ref_ptr<vsg::Data> packedData;
+            };
+
+            struct MeshKey
+            {
+                glTFid id;
+                MeshExtras extras;
+
+                bool operator < (const MeshKey& rhs) const
+                {
+                    if (id.value < rhs.id.value) return true;
+                    if (id.value > rhs.id.value) return false;
+
+                    if (extras.instancedAttributes < rhs.extras.instancedAttributes) return true;
+                    if (extras.instancedAttributes > rhs.extras.instancedAttributes) return false;
+
+                    if (extras.jointSampler < rhs.extras.jointSampler) return true;
+                    if (extras.jointSampler > rhs.extras.jointSampler) return false;
+
+                    return this < &rhs;
+                }
+            };
+
             vsg::ref_ptr<const vsg::Options> options;
             vsg::ref_ptr<vsg::ShaderSet> flatShaderSet;
             vsg::ref_ptr<vsg::ShaderSet> pbrShaderSet;
@@ -704,27 +740,13 @@ namespace vsgXchange
             std::vector<vsg::ref_ptr<vsg::Data>> vsg_images;
             std::vector<SamplerImage> vsg_textures;
             std::vector<vsg::ref_ptr<vsg::DescriptorConfigurator>> vsg_materials;
-            std::vector<vsg::ref_ptr<vsg::Node>> vsg_meshes;
+            std::map<MeshKey, vsg::ref_ptr<vsg::Node>> vsg_meshes;
             std::vector<vsg::ref_ptr<vsg::Light>> vsg_lights;
             std::vector<vsg::ref_ptr<vsg::Node>> vsg_nodes;
             std::vector<vsg::ref_ptr<vsg::Node>> vsg_scenes;
             std::vector<bool> vsg_joints;
             vsg::Animations vsg_animations;
 
-            struct MeshExtras
-            {
-                vsg::ref_ptr<gltf::Attributes> instancedAttributes;
-                vsg::ref_ptr<vsg::JointSampler> jointSampler;
-
-                vsg::box meshBounds;
-                vsg::vec4 texcoordExtents;
-
-                vsg::ref_ptr<vsg::uivec4Array> meshlets;
-                vsg::ref_ptr<vsg::uintArray> meshletVertices;
-                vsg::ref_ptr<vsg::ubyteArray> meshletTriangles;
-                vsg::ref_ptr<vsg::vec4Array> meshletBounds;
-                vsg::ref_ptr<vsg::Data> packedData;
-            };
 
             vsg::ref_ptr<vsg::DescriptorConfigurator> default_material;
 
