@@ -1768,7 +1768,8 @@ vsg::ref_ptr<vsg::Object> gltf::read_glb(std::istream& fin, vsg::ref_ptr<const v
         if (root->buffers.values.size() >= 1)
         {
             auto& firstBuffer = root->buffers.values.front();
-            if (firstBuffer->uri.empty() && firstBuffer->byteLength == binarySize)
+
+            if (firstBuffer->uri.empty() && firstBuffer->byteLength <= binarySize)
             {
                 firstBuffer->data = binaryData;
             }
