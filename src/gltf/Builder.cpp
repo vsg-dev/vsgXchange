@@ -2951,7 +2951,6 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         return minLength;
     };
 
-    std::vector<vsg::ref_ptr<vsg::Node>> nodePath;
     for (size_t ni = 0; ni < model->nodes.values.size(); ++ni)
     {
         auto& gltf_node = model->nodes.values[ni];
@@ -2959,7 +2958,6 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
 
         if (!gltf_node->children.values.empty())
         {
-
             if (auto vsg_group = vsg_nodes[ni].cast<vsg::Group>())
             {
                 for (auto id : gltf_node->children.values)
@@ -2970,15 +2968,9 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
                         vsg::info("Unassigned vsg_child");
                 }
             }
-            else if (auto vsg_joint = vsg_nodes[ni].cast<vsg::Joint>())
+            else
             {
-                for (auto id : gltf_node->children.values)
-                {
-                    if (auto vsg_child = vsg_nodes[id.value])
-                        vsg_joint->addChild(vsg_child);
-                    else
-                        vsg::info("Unassigned vsg_child");
-                }
+                vsg::warn("childnre not assign model->nodes.values[", ni, "] -> vsg_nodes[", ni, "] = ", vsg_nodes[ni]);
             }
         }
     }
