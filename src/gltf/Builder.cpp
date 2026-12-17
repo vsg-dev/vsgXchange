@@ -2073,6 +2073,9 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     if (vsg_mesh) ++numChildren;
     if (vsg_light) ++numChildren;
 
+    // glTF spec specifies any transform elements on a node that has skinned mesh should be ignored
+    if (gltf_node->skin) isTransform = false;
+
     if (jointNode || isTransform)
     {
         vsg::ref_ptr<vsg::MatrixTransform> transform;
