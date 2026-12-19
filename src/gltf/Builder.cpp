@@ -3070,6 +3070,8 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
                     vsg_skin->subgraph = group;
                 }
             }
+
+            vsg::visit<vsg::JointContainsRendering>(vsg_skin->subgraph);
         }
     }
 
