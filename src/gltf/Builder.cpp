@@ -1799,7 +1799,6 @@ void gltf::Builder::optimizePrimitive(gltf::Primitive& primitive, MeshExtras& me
 
                 meshopt_Bounds bounds = meshopt_computeMeshletBounds(&meshlet_vertices[meshlet.vertex_offset], &meshlet_triangles[meshlet.triangle_offset], meshlet.triangle_count, reinterpret_cast<float*>(&final_vertexData[xPos]), final_vertexData.size(), vertexSize);
                 meshExtras.meshletBounds->set(i++, vsg::vec4(bounds.center[0], bounds.center[1], bounds.center[2], bounds.radius));
-                ;
             }
 
             meshExtras.meshlets = vsg::uivec4Array::create(meshlets.size());
