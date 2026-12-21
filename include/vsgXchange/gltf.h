@@ -669,11 +669,14 @@ namespace vsgXchange
                 vsg::ref_ptr<vsg::Data> image;
             };
 
+            using JointMap = std::map<uint32_t, uint32_t>;
 
             struct MeshExtras
             {
                 vsg::ref_ptr<gltf::Attributes> instancedAttributes;
+
                 vsg::ref_ptr<vsg::JointSampler> jointSampler;
+                JointMap jointMap;
 
                 vsg::box meshBounds;
                 vsg::vec4 texcoordExtents;

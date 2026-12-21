@@ -928,27 +928,54 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_
             }
             else if (attribute_name == "JOINTS_0")
             {
-                if (auto ushortCoords = array.cast<vsg::usvec4Array>())
+                vsg::ref_ptr<vsg::ivec4Array> intCoords = array.cast<vsg::ivec4Array>();
+                if (!intCoords)
                 {
-                    auto intCoords = vsg::ivec4Array::create(ushortCoords->size());
-                    auto dest_itr = intCoords->begin();
-                    for (auto& usc : *ushortCoords)
+                    if (auto ushortCoords = array.cast<vsg::usvec4Array>())
                     {
-                        *(dest_itr++) = vsg::ivec4(usc[0], usc[1], usc[2], usc[3]);
-                    }
+                        intCoords = vsg::ivec4Array::create(ushortCoords->size());
+                        auto dest_itr = intCoords->begin();
+                        for (auto& usc : *ushortCoords)
+                        {
+                            *(dest_itr++) = vsg::ivec4(usc[0], usc[1], usc[2], usc[3]);
+                        }
 
-                    array = intCoords;
+                        array = intCoords;
+                    }
+                    else if (auto ubyteCoords = array.cast<vsg::ubvec4Array>())
+                    {
+                        intCoords = vsg::ivec4Array::create(ubyteCoords->size());
+                        auto dest_itr = intCoords->begin();
+                        for (auto& ubc : *ubyteCoords)
+                        {
+                            *(dest_itr++) = vsg::ivec4(ubc[0], ubc[1], ubc[2], ubc[3]);
+                        }
+
+                        array = intCoords;
+                    }
                 }
-                else if (auto ubyteCoords = array.cast<vsg::ubvec4Array>())
-                {
-                    auto intCoords = vsg::ivec4Array::create(ubyteCoords->size());
-                    auto dest_itr = intCoords->begin();
-                    for (auto& ubc : *ubyteCoords)
-                    {
-                        *(dest_itr++) = vsg::ivec4(ubc[0], ubc[1], ubc[2], ubc[3]);
-                    }
 
-                    array = intCoords;
+                vsg::info("Assigning JOINTS_0 ", array, ", jointSampler = ", meshExtras.jointSampler, ", meshExtras.jointMap = ", meshExtras.jointMap); // TODO need to compute the mapping of indices
+
+                if (intCoords && !meshExtras.jointMap.empty())
+                {
+                    vsg::info("TODO need to remap.");
+
+                    auto replaceIndex = [&](int& index) -> void
+                    {
+                        if (auto indices_itr = meshExtras.jointMap.find(index); indices_itr != meshExtras.jointMap.end())
+                        {
+                            index = indices_itr->second;
+                        }
+                    };
+
+                    for(auto& indices : *intCoords)
+                    {
+                        replaceIndex(indices[0]);
+                        replaceIndex(indices[1]);
+                        replaceIndex(indices[2]);
+                        replaceIndex(indices[3]);
+                    }
                 }
             }
 
@@ -2858,6 +2885,81 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
             vsg_lights[li] = createLight(khr_lights->lights.values[li]);
         }
     }
+
+    // TODO, figure out which skins should be shared.
+    std::map<uint32_t, std::set<uint32_t>> jointToSkinMap;
+    std::map<uint32_t, std::set<uint32_t>> skinToMergeMap;
+
+    for (size_t si = 0; si < model->skins.values.size(); ++si)
+    {
+        auto& gltf_skin = model->skins.values[si];
+        for (auto& joint : gltf_skin->joints.values)
+        {
+            auto& skinsWithJoint = jointToSkinMap[joint.value];
+            if (!skinsWithJoint.empty())
+            {
+                skinToMergeMap[*skinsWithJoint.begin()].insert(si);
+            }
+
+            skinsWithJoint.insert(si);
+        }
+    }
+
+    vsg::info("before merge");
+    for(auto& [skin, skins] : skinToMergeMap)
+    {
+        vsg::info("   skin = ", skin, ", skins = ", skins);
+    }
+
+    for(auto itr = skinToMergeMap.begin(); itr != skinToMergeMap.end(); ++itr)
+    {
+        for(auto& skinToMerge : itr->second)
+        {
+            if (auto merging_itr = skinToMergeMap.find(skinToMerge); merging_itr != skinToMergeMap.end())
+            {
+                for(auto& secondarySkinToMerge : merging_itr->second) itr->second.insert(secondarySkinToMerge);
+                skinToMergeMap.erase(merging_itr);
+            }
+        }
+    }
+
+
+    std::map<uint32_t, uint32_t> skinMapping;
+    std::map<uint32_t, JointMap> skinJointMapping;
+    for(auto& [skin, skins] : skinToMergeMap)
+    {
+        auto& gltf_skin = model->skins.values[skin];
+
+        std::set<uint32_t> combinedJoints;
+        for(auto& joint : gltf_skin->joints.values)
+        {
+            combinedJoints.insert(joint.value);
+        }
+
+        // map the skins to be merged to the new combind skin
+        for(auto& skinToMerge : skins)
+        {
+            auto& gltf_skinToMerge = model->skins.values[skinToMerge];
+
+            for(auto& joint : gltf_skinToMerge->joints.values)
+            {
+                combinedJoints.insert(joint.value);
+            }
+
+            skinMapping[skinToMerge] = skin;
+        }
+
+        vsg::info("skin = ", skin, ", gltf_skin->joints.values.size() = ", gltf_skin->joints.values.size(), ", combinedJoints = ", combinedJoints);
+    }
+
+    vsg::info("after merge");
+    for(auto& [skin, skins] : skinToMergeMap)
+    {
+        vsg::info("skin = ", skin, ", skins = ", skins);
+    }
+
+    vsg::info("skinMapping = ", skinMapping);
+
 
     //vsg::info("create skins = ", model->skins.values.size(), ", model->nodes.values.size() = ", model->nodes.values.size());
     vsg_skins.resize(model->skins.values.size());
