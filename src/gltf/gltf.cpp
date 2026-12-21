@@ -1199,11 +1199,11 @@ void gltf::glTF::report(vsg::LogOutput& output)
     output("scene = ", scene);
     scenes.report(output);
 
-    for(auto sc : scenes.values)
+    for (auto sc : scenes.values)
     {
         output.enter("Scene contents ", sc.get(), " {");
 
-        for(auto node_id : sc->nodes.values)
+        for (auto node_id : sc->nodes.values)
         {
             auto node = nodes.values[node_id.value];
             node->report(output);

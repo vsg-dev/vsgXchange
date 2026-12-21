@@ -669,7 +669,6 @@ namespace vsgXchange
                 vsg::ref_ptr<vsg::Data> image;
             };
 
-
             struct MeshExtras
             {
                 vsg::ref_ptr<gltf::Attributes> instancedAttributes;
@@ -690,7 +689,7 @@ namespace vsgXchange
                 glTFid id;
                 MeshExtras extras;
 
-                bool operator < (const MeshKey& rhs) const
+                bool operator<(const MeshKey& rhs) const
                 {
                     if (id.value < rhs.id.value) return true;
                     if (id.value > rhs.id.value) return false;
@@ -746,7 +745,6 @@ namespace vsgXchange
             std::vector<vsg::ref_ptr<vsg::Node>> vsg_scenes;
             std::vector<bool> vsg_joints;
             vsg::Animations vsg_animations;
-
 
             vsg::ref_ptr<vsg::DescriptorConfigurator> default_material;
 

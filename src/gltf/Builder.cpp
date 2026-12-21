@@ -2057,7 +2057,6 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
         {
             vsg_mesh = vsg_meshes[key] = createMesh(gltf_mesh, meshExtras);
         }
-
     }
 
     bool isTransform = !(gltf_node->matrix.values.empty()) ||
@@ -2077,8 +2076,10 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     {
         vsg::ref_ptr<vsg::MatrixTransform> transform;
 
-        if (jointNode) transform = vsg::Joint::create();
-        else transform = vsg::MatrixTransform::create();
+        if (jointNode)
+            transform = vsg::Joint::create();
+        else
+            transform = vsg::MatrixTransform::create();
 
         if (gltf_node->camera) transform->addChild(vsg_cameras[gltf_node->camera.value]);
         if (vsg_light) transform->addChild(vsg_light);
@@ -2134,7 +2135,6 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     }
 
     assign_name_extras(*gltf_node, *vsg_node);
-
 
     return vsg_node;
 }
@@ -2905,8 +2905,7 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
     using Parents = std::vector<uint32_t>;
     using ParentsList = std::list<Parents>;
 
-    auto getParents = [&](uint32_t id) -> Parents
-    {
+    auto getParents = [&](uint32_t id) -> Parents {
         Parents parents;
         parents.push_back(id);
         do
@@ -2917,35 +2916,35 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
             id = itr->second;
             parents.insert(parents.begin(), id);
 
-        } while(true);
+        } while (true);
 
         return parents;
     };
 
-    auto getNumSharedParent = [](const ParentsList& parentsList) -> uint32_t
-    {
+    auto getNumSharedParent = [](const ParentsList& parentsList) -> uint32_t {
         if (parentsList.empty()) return 0;
 
         auto itr = parentsList.begin();
         size_t minLength = itr->size();
         ++itr;
 
-        for(; itr != parentsList.end(); ++itr)
+        for (; itr != parentsList.end(); ++itr)
         {
             minLength = std::min(minLength, itr->size());
         }
 
-        if (minLength==0) return 0;
+        if (minLength == 0) return 0;
 
-        for(size_t i=0; i<minLength; ++i)
+        for (size_t i = 0; i < minLength; ++i)
         {
             size_t matched = 1;
 
             itr = parentsList.begin();
             uint32_t id = (*itr++)[i];
-            for(; itr != parentsList.end(); ++itr) if (id==(*itr)[i]) ++matched;
+            for (; itr != parentsList.end(); ++itr)
+                if (id == (*itr)[i]) ++matched;
 
-            if (matched!=parentsList.size()) return i;
+            if (matched != parentsList.size()) return i;
         }
 
         return minLength;
@@ -3010,7 +3009,7 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
             }
 
             bool allJointIndicesMatch = true;
-            for(auto& [original_index, joint_index] : vsg_skin->jointMap)
+            for (auto& [original_index, joint_index] : vsg_skin->jointMap)
             {
                 if (original_index != joint_index)
                 {
@@ -3044,7 +3043,7 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
                 jointPaths.push_back(getParents(gltf_skin->joints.values[i].value));
             }
 
-            for(const auto& parents : jointPaths)
+            for (const auto& parents : jointPaths)
             {
                 parentalPaths.push_back(parents);
             }
@@ -3055,11 +3054,11 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
             if (jointsRootPostion > 0)
             {
                 const auto& firstJoint = jointPaths.front();
-                auto jointsRoot = firstJoint[jointsRootPostion-1];
+                auto jointsRoot = firstJoint[jointsRootPostion - 1];
 
-                if (jointsRootPostion > rootPostion+1)
+                if (jointsRootPostion > rootPostion + 1)
                 {
-                    for(uint32_t i=rootPostion; i<jointsRootPostion-1; ++i)
+                    for (uint32_t i = rootPostion; i < jointsRootPostion - 1; ++i)
                     {
                         vsg_skin->nodePath.push_back(vsg_nodes[firstJoint[i]]);
                     }
@@ -3070,12 +3069,12 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
             else
             {
                 std::set<uint32_t> roots;
-                for(auto& paths : jointPaths)
+                for (auto& paths : jointPaths)
                 {
                     roots.insert(paths.front());
                 }
 
-                if (roots.size()==1)
+                if (roots.size() == 1)
                 {
                     uint32_t id = *roots.begin();
                     vsg_skin->subgraph = vsg_nodes[id];
@@ -3083,7 +3082,7 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
                 else
                 {
                     auto group = vsg::Group::create();
-                    for(auto id : roots)
+                    for (auto id : roots)
                     {
                         group->addChild(vsg_nodes[id]);
                     }
