@@ -2990,18 +2990,39 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
             {
                 if (auto joint = vsg_nodes[gltf_skin->joints.values[i].value].cast<vsg::Joint>())
                 {
-                    if (auto itr = jointMapping.find(joint.get()); itr == jointMapping.end())
+                    if (auto itr = jointMapping.find(joint.get()); itr != jointMapping.end())
+                    {
+                        joint->index = itr->second;
+                    }
+                    else
                     {
                         unsigned int index = static_cast<unsigned int>(jointMapping.size());
                         joint->index = index;
                         jointMapping[joint.get()] = index;
                     }
+
                     vsg_skin->jointMap[joint->index] = i;
                 }
                 else
                 {
                     vsg::warn("gltf::Builder::createSceneGraph() node in joints list is not a vsg::Joint ", vsg_nodes[gltf_skin->joints.values[i].value]);
                 }
+            }
+
+            bool allJointIndicesMatch = true;
+            for(auto& [original_index, joint_index] : vsg_skin->jointMap)
+            {
+                if (original_index != joint_index)
+                {
+                    allJointIndicesMatch = false;
+                    break;
+                }
+            }
+
+            if (allJointIndicesMatch)
+            {
+                // if all joints match then the Joint::index can be used directly instead of requiring the jointMap look up, so clear jointMap.
+                vsg_skin->jointMap.clear();
             }
 
             // figure out shared nodePath between gltf_node and the joints in the gltf_skin
