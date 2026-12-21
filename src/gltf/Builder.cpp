@@ -112,12 +112,10 @@ void gltf::Builder::assign_name_extras(NameExtensionsExtras& src, vsg::Object& d
     {
         if (src.extras->object)
         {
-            vsg::info("Assignig extras object ", src.extras->object);
             dest.setObject("extras", src.extras->object);
         }
         else if (src.extras->objects)
         {
-            vsg::info("Assignig extras objects ", src.extras->object);
             dest.setObject("extras", src.extras->objects);
         }
     }
@@ -829,7 +827,21 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_
             vsg_material = default_material;
         }
 
-        if ((geometryHints & vsg::ShaderSet::MESHLETS) != 0)
+        // handle duplication if material can't be shared
+        if (meshExtras.jointSampler)
+        {
+            // animation requires seperate descriptors for jointMatrices
+            vsg_material = vsg::clone(vsg_material);
+
+            // the copy shares the descriptor sets and their layouts so replace them before assigning the joint matrices
+            for (auto& ds : vsg_material->descriptorSets)
+            {
+                if (ds) ds = vsg::DescriptorSet::create(vsg::DescriptorSetLayout::create(ds->setLayout->bindings), ds->descriptors);
+            }
+
+            vsg_material->assignDescriptor("jointMatrices", meshExtras.jointSampler->jointMatrices);
+        }
+        else if ((geometryHints & vsg::ShaderSet::MESHLETS) != 0)
         {
             // mesh shaders require mapping of vertex arrays to descriptors so we need to clone the DescriptorConfigurator so avoid accumulating array settings.
             vsg_material = vsg::clone(vsg_material);
@@ -838,11 +850,6 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createMesh(vsg::ref_ptr<gltf::Mesh> gltf_
         auto config = vsg::GraphicsPipelineConfigurator::create(vsg_material->shaderSet);
         config->descriptorConfigurator = vsg_material;
         if (options) config->assignInheritedState(options->inheritedState);
-
-        if (meshExtras.jointSampler)
-        {
-            vsg_material->assignDescriptor("jointMatrices", meshExtras.jointSampler->jointMatrices);
-        }
 
 #if 0
         vsg::info("    primitive = {");
@@ -1792,7 +1799,6 @@ void gltf::Builder::optimizePrimitive(gltf::Primitive& primitive, MeshExtras& me
 
                 meshopt_Bounds bounds = meshopt_computeMeshletBounds(&meshlet_vertices[meshlet.vertex_offset], &meshlet_triangles[meshlet.triangle_offset], meshlet.triangle_count, reinterpret_cast<float*>(&final_vertexData[xPos]), final_vertexData.size(), vertexSize);
                 meshExtras.meshletBounds->set(i++, vsg::vec4(bounds.center[0], bounds.center[1], bounds.center[2], bounds.radius));
-                ;
             }
 
             meshExtras.meshlets = vsg::uivec4Array::create(meshlets.size());
@@ -2035,7 +2041,6 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     vsg::ref_ptr<vsg::Node> vsg_mesh;
     if (gltf_node->mesh)
     {
-        vsg_mesh = vsg_meshes[gltf_node->mesh.value];
         auto gltf_mesh = model->meshes.values[gltf_node->mesh.value];
 
         if (auto mesh_gpu_instancing = gltf_node->extension<EXT_mesh_gpu_instancing>("EXT_mesh_gpu_instancing"))
@@ -2043,12 +2048,15 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
             meshExtras.instancedAttributes = mesh_gpu_instancing->attributes;
         }
 
-        if (!vsg_meshes[gltf_node->mesh.value])
+        MeshKey key{gltf_node->mesh, meshExtras};
+        if (auto itr = vsg_meshes.find(key); itr != vsg_meshes.end())
         {
-            vsg_meshes[gltf_node->mesh.value] = createMesh(gltf_mesh, meshExtras);
+            vsg_mesh = itr->second;
         }
-
-        vsg_mesh = vsg_meshes[gltf_node->mesh.value];
+        else
+        {
+            vsg_mesh = vsg_meshes[key] = createMesh(gltf_mesh, meshExtras);
+        }
     }
 
     bool isTransform = !(gltf_node->matrix.values.empty()) ||
@@ -2061,43 +2069,18 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createNode(vsg::ref_ptr<gltf::Node> gltf_
     if (vsg_mesh) ++numChildren;
     if (vsg_light) ++numChildren;
 
-    if (jointNode)
-    {
-        auto joint = vsg::Joint::create();
-        if (gltf_node->camera) joint->addChild(vsg_cameras[gltf_node->camera.value]);
-        if (vsg_light) joint->addChild(vsg_light);
-        if (vsg_mesh) joint->addChild(vsg_mesh);
+    // glTF spec specifies any transform elements on a node that has skinned mesh should be ignored
+    if (gltf_node->skin) isTransform = false;
 
-        if (gltf_node->matrix.values.size() == 16)
-        {
-            auto& m = gltf_node->matrix.values;
-            joint->matrix.set(m[0], m[1], m[2], m[3],
-                              m[4], m[5], m[6], m[7],
-                              m[8], m[9], m[10], m[11],
-                              m[12], m[13], m[14], m[15]);
-        }
+    if (jointNode || isTransform)
+    {
+        vsg::ref_ptr<vsg::MatrixTransform> transform;
+
+        if (jointNode)
+            transform = vsg::Joint::create();
         else
-        {
-            auto& t = gltf_node->translation.values;
-            auto& r = gltf_node->rotation.values;
-            auto& s = gltf_node->scale.values;
+            transform = vsg::MatrixTransform::create();
 
-            vsg::dvec3 vsg_t(0.0, 0.0, 0.0);
-            vsg::dquat vsg_r;
-            vsg::dvec3 vsg_s(1.0, 1.0, 1.0);
-
-            if (t.size() >= 3) vsg_t.set(t[0], t[1], t[2]);
-            if (r.size() >= 4) vsg_r.set(r[0], r[1], r[2], r[3]);
-            if (s.size() >= 3) vsg_s.set(s[0], s[1], s[2]);
-
-            joint->matrix = vsg::translate(vsg_t) * vsg::rotate(vsg_r) * vsg::scale(vsg_s);
-        }
-
-        vsg_node = joint;
-    }
-    else if (isTransform)
-    {
-        auto transform = vsg::MatrixTransform::create();
         if (gltf_node->camera) transform->addChild(vsg_cameras[gltf_node->camera.value]);
         if (vsg_light) transform->addChild(vsg_light);
         if (vsg_mesh) transform->addChild(vsg_mesh);
@@ -2448,17 +2431,17 @@ vsg::ref_ptr<vsg::Node> gltf::Builder::createScene(vsg::ref_ptr<gltf::Scene> glt
         }
     }
 
-    if (children.size() > 1)
-    {
-        auto group = vsg::Group::create();
-        group->children.swap(children);
-        children.clear();
-        children.push_back(group);
-    }
-
     if (children.empty()) return {};
 
-    vsg::ref_ptr<vsg::Node> vsg_scene = children[0];
+    vsg::ref_ptr<vsg::Node> vsg_scene;
+    if (children.size() == 1)
+    {
+        vsg_scene = children[0];
+    }
+    else
+    {
+        vsg_scene = vsg::Group::create(children.begin(), children.end());
+    }
 
     // assign meta data
     assign_name_extras(*gltf_scene, *vsg_scene);
@@ -2867,10 +2850,6 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         vsg_materials[mi] = createMaterial(model->materials.values[mi]);
     }
 
-    // vsg::info("create meshes = ", model->meshes.values.size());
-    // populate vsg_meshes in the createNode method.
-    vsg_meshes.resize(model->meshes.values.size());
-
     if (auto khr_lights = model->extension<KHR_lights_punctual>("KHR_lights_punctual"))
     {
         vsg_lights.resize(khr_lights->lights.values.size());
@@ -2921,13 +2900,63 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
         vsg_nodes[ni] = createNode(model->nodes.values[ni], vsg_joints[ni]);
     }
 
+    std::map<uint32_t, uint32_t> parentMap;
+
+    using Parents = std::vector<uint32_t>;
+    using ParentsList = std::list<Parents>;
+
+    auto getParents = [&](uint32_t id) -> Parents {
+        Parents parents;
+        parents.push_back(id);
+        do
+        {
+            auto itr = parentMap.find(id);
+            if (itr == parentMap.end()) break;
+
+            id = itr->second;
+            parents.insert(parents.begin(), id);
+
+        } while (true);
+
+        return parents;
+    };
+
+    auto getNumSharedParent = [](const ParentsList& parentsList) -> uint32_t {
+        if (parentsList.empty()) return 0;
+
+        auto itr = parentsList.begin();
+        size_t minLength = itr->size();
+        ++itr;
+
+        for (; itr != parentsList.end(); ++itr)
+        {
+            minLength = std::min(minLength, itr->size());
+        }
+
+        if (minLength == 0) return 0;
+
+        for (size_t i = 0; i < minLength; ++i)
+        {
+            size_t matched = 1;
+
+            itr = parentsList.begin();
+            uint32_t id = (*itr++)[i];
+            for (; itr != parentsList.end(); ++itr)
+                if (id == (*itr)[i]) ++matched;
+
+            if (matched != parentsList.size()) return i;
+        }
+
+        return minLength;
+    };
+
     for (size_t ni = 0; ni < model->nodes.values.size(); ++ni)
     {
         auto& gltf_node = model->nodes.values[ni];
+        for (auto& id : gltf_node->children.values) parentMap[id.value] = static_cast<uint32_t>(ni);
 
         if (!gltf_node->children.values.empty())
         {
-
             if (auto vsg_group = vsg_nodes[ni].cast<vsg::Group>())
             {
                 for (auto id : gltf_node->children.values)
@@ -2935,42 +2964,133 @@ vsg::ref_ptr<vsg::Object> gltf::Builder::createSceneGraph(vsg::ref_ptr<gltf::glT
                     if (auto vsg_child = vsg_nodes[id.value])
                         vsg_group->addChild(vsg_child);
                     else
-                        vsg::info("Unassigned vsg_child");
+                        vsg::warn("gltf::Builder::createSceneGraph(..) unassigned vsg_child");
                 }
             }
-            else if (auto vsg_joint = vsg_nodes[ni].cast<vsg::Joint>())
+            else
             {
-                for (auto id : gltf_node->children.values)
-                {
-                    if (auto vsg_child = vsg_nodes[id.value])
-                        vsg_joint->addChild(vsg_child);
-                    else
-                        vsg::info("Unassigned vsg_child");
-                }
+                vsg::warn("gltf::Builder::createSceneGraph(..) children not assign model->nodes.values[", ni, "] -> vsg_nodes[", ni, "] = ", vsg_nodes[ni]);
             }
         }
     }
 
-    //
-    for (size_t si = 0; si < model->skins.values.size(); ++si)
+    std::map<vsg::Joint*, unsigned int> jointMapping;
+
+    for (size_t ni = 0; ni < model->nodes.values.size(); ++ni)
     {
-        auto& gltf_skin = model->skins.values[si];
-
-        for (size_t i = 0; i < gltf_skin->joints.values.size(); ++i)
+        auto& gltf_node = model->nodes.values[ni];
+        if (gltf_node->skin)
         {
-            if (auto joint = vsg_nodes[gltf_skin->joints.values[i].value].cast<vsg::Joint>())
+            uint32_t si = gltf_node->skin.value;
+            auto& gltf_skin = model->skins.values[si];
+            auto& vsg_skin = vsg_skins[si];
+
+            for (size_t i = 0; i < gltf_skin->joints.values.size(); ++i)
             {
-                joint->index = static_cast<uint32_t>(i);
-            }
-        }
+                if (auto joint = vsg_nodes[gltf_skin->joints.values[i].value].cast<vsg::Joint>())
+                {
+                    if (auto itr = jointMapping.find(joint.get()); itr != jointMapping.end())
+                    {
+                        joint->index = itr->second;
+                    }
+                    else
+                    {
+                        unsigned int index = static_cast<unsigned int>(jointMapping.size());
+                        joint->index = index;
+                        jointMapping[joint.get()] = index;
+                    }
 
-        if (gltf_skin->skeleton)
-        {
-            vsg_skins[si]->subgraph = vsg_nodes[gltf_skin->skeleton.value];
-        }
-        else if (!gltf_skin->joints.values.empty())
-        {
-            vsg_skins[si]->subgraph = vsg_nodes[gltf_skin->joints.values[0].value];
+                    vsg_skin->jointMap[joint->index] = i;
+                }
+                else
+                {
+                    vsg::warn("gltf::Builder::createSceneGraph() node in joints list is not a vsg::Joint ", vsg_nodes[gltf_skin->joints.values[i].value]);
+                }
+            }
+
+            bool allJointIndicesMatch = true;
+            for (auto& [original_index, joint_index] : vsg_skin->jointMap)
+            {
+                if (original_index != joint_index)
+                {
+                    allJointIndicesMatch = false;
+                    break;
+                }
+            }
+
+            if (allJointIndicesMatch)
+            {
+                // if all joints match then the Joint::index can be used directly instead of requiring the jointMap look up, so clear jointMap.
+                vsg_skin->jointMap.clear();
+            }
+
+            // figure out shared nodePath between gltf_node and the joints in the gltf_skin
+            ParentsList parentalPaths;
+
+            // add path to node
+            parentalPaths.push_back(getParents(ni));
+
+            // add path to skeleton
+            if (gltf_skin->skeleton)
+            {
+                parentalPaths.push_back(getParents(gltf_skin->skeleton.value));
+            }
+
+            // add paths to joints
+            ParentsList jointPaths;
+            for (size_t i = 0; i < gltf_skin->joints.values.size(); ++i)
+            {
+                jointPaths.push_back(getParents(gltf_skin->joints.values[i].value));
+            }
+
+            for (const auto& parents : jointPaths)
+            {
+                parentalPaths.push_back(parents);
+            }
+
+            auto rootPostion = getNumSharedParent(parentalPaths);
+            auto jointsRootPostion = getNumSharedParent(jointPaths);
+
+            if (jointsRootPostion > 0)
+            {
+                const auto& firstJoint = jointPaths.front();
+                auto jointsRoot = firstJoint[jointsRootPostion - 1];
+
+                if (jointsRootPostion > rootPostion + 1)
+                {
+                    for (uint32_t i = rootPostion; i < jointsRootPostion - 1; ++i)
+                    {
+                        vsg_skin->nodePath.push_back(vsg_nodes[firstJoint[i]]);
+                    }
+                }
+
+                vsg_skin->subgraph = vsg_nodes[jointsRoot];
+            }
+            else
+            {
+                std::set<uint32_t> roots;
+                for (auto& paths : jointPaths)
+                {
+                    roots.insert(paths.front());
+                }
+
+                if (roots.size() == 1)
+                {
+                    uint32_t id = *roots.begin();
+                    vsg_skin->subgraph = vsg_nodes[id];
+                }
+                else
+                {
+                    auto group = vsg::Group::create();
+                    for (auto id : roots)
+                    {
+                        group->addChild(vsg_nodes[id]);
+                    }
+                    vsg_skin->subgraph = group;
+                }
+            }
+
+            vsg::visit<vsg::JointContainsRendering>(vsg_skin->subgraph);
         }
     }
 

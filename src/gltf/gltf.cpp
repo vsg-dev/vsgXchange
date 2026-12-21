@@ -842,7 +842,14 @@ void gltf::Scene::report(vsg::LogOutput& output)
 {
     output.enter("Scene = {");
     NameExtensionsExtras::report(output);
-    output("nodes = ", nodes.values.size());
+    output.enter("nodes = ", nodes.values.size(), "{");
+
+    for (auto& id : nodes.values)
+    {
+        output(id);
+    }
+
+    output.leave("}");
     output.leave("} ", this);
 }
 
@@ -1191,6 +1198,20 @@ void gltf::glTF::report(vsg::LogOutput& output)
     cameras.report(output);
     output("scene = ", scene);
     scenes.report(output);
+
+    for (auto sc : scenes.values)
+    {
+        output.enter("Scene contents ", sc.get(), " {");
+
+        for (auto node_id : sc->nodes.values)
+        {
+            auto node = nodes.values[node_id.value];
+            node->report(output);
+        }
+
+        output.leave();
+    }
+
     output.leave("}");
 }
 
@@ -1747,7 +1768,8 @@ vsg::ref_ptr<vsg::Object> gltf::read_glb(std::istream& fin, vsg::ref_ptr<const v
         if (root->buffers.values.size() >= 1)
         {
             auto& firstBuffer = root->buffers.values.front();
-            if (firstBuffer->uri.empty() && firstBuffer->byteLength == binarySize)
+
+            if (firstBuffer->uri.empty() && firstBuffer->byteLength <= binarySize)
             {
                 firstBuffer->data = binaryData;
             }
