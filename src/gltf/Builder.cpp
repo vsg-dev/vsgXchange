@@ -140,9 +140,21 @@ vsg::ref_ptr<vsg::Data> gltf::Builder::createBufferView(vsg::ref_ptr<gltf::Buffe
         return {};
     }
 
+    auto& buffer = vsg_buffers[gltf_bufferView->buffer.value];
+    if (static_cast<size_t>(gltf_bufferView->byteOffset) + gltf_bufferView->byteLength > buffer->dataSize())
+    {
+        vsg::warn("gltf::Builder::createBufferView() : bufferView outside of buffer, byteOffset = ", gltf_bufferView->byteOffset, ", byteLength = ", gltf_bufferView->byteLength, ", buffer->dataSize() = ", buffer->dataSize());
+        return {};
+    }
+
+    // copy just the part of the buffer used by the BufferView, as the arrays created from it are assigned to the scene graph
+    // and would otherwise keep the whole buffer, including any images in it, in memory and write it all to file.
+    auto data = vsg::ubyteArray::create(gltf_bufferView->byteLength);
+    std::memcpy(data->dataPointer(), static_cast<const uint8_t*>(buffer->dataPointer()) + gltf_bufferView->byteOffset, gltf_bufferView->byteLength);
+
     // TODO: decide whether we need to do anything with the BufferView.target
-    auto vsg_buffer = vsg::ubyteArray::create(vsg_buffers[gltf_bufferView->buffer.value],
-                                              gltf_bufferView->byteOffset,
+    auto vsg_buffer = vsg::ubyteArray::create(data,
+                                              0,
                                               gltf_bufferView->byteStride,
                                               gltf_bufferView->byteLength / gltf_bufferView->byteStride);
     return vsg_buffer;
@@ -287,6 +299,16 @@ vsg::ref_ptr<vsg::Data> gltf::Builder::createAccessor(vsg::ref_ptr<gltf::Accesso
     if (!vsg_bufferViews[gltf_accessor->bufferView.value])
     {
         vsg::info("Warning: no vsg::Data available to create BufferView.");
+        return {};
+    }
+
+    auto& gltf_bufferView = model->bufferViews.values[gltf_accessor->bufferView.value];
+    auto dataProperties = gltf_accessor->getDataProperties();
+    size_t valueSize = dataProperties.componentSize * dataProperties.componentCount;
+    size_t stride = std::max<size_t>(gltf_bufferView->byteStride, valueSize);
+    if (gltf_accessor->count > 0 && gltf_accessor->byteOffset + stride * (gltf_accessor->count - 1) + valueSize > gltf_bufferView->byteLength)
+    {
+        vsg::warn("gltf::Builder::createAccessor() : accessor outside of bufferView, byteOffset = ", gltf_accessor->byteOffset, ", count = ", gltf_accessor->count, ", stride = ", stride, ", bufferView->byteLength = ", gltf_bufferView->byteLength);
         return {};
     }
 
